@@ -1,0 +1,273 @@
+/*page*/
+body {
+	margin: 0;
+	padding: 0 24px 48px 24px;
+	background-color: #101214;
+	color: #e8e6df;
+	font-family: Verdana, Geneva, sans-serif;
+	font-size: 16px;
+	line-height: 1.5;
+}
+
+section {
+	max-width: 760px;
+	margin: 0 auto;
+}
+
+h1 {
+	margin: 0;
+	font-size: 22px;
+	letter-spacing: 1px;
+}
+
+h2 {
+	margin: 32px 0 16px 0;
+	font-size: 28px;
+}
+
+/*top bar*/
+#topBar {
+	max-width: 760px;
+	margin: 0 auto;
+	padding: 16px 0;
+	border-bottom: 2px solid #f2c14e;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+}
+
+#msgDisplay {
+	max-width: 760px;
+	min-height: 24px;
+	margin: 12px auto 0 auto;
+	color: #f2c14e;
+}
+
+/*buttons and inputs*/
+button {
+	padding: 8px 16px;
+	background-color: #101214;
+	color: #e8e6df;
+	border: 1px solid #5a606b;
+	font-family: Verdana, Geneva, sans-serif;
+	font-size: 15px;
+	cursor: pointer;
+}
+
+button:hover {
+	border-color: #f2c14e;
+	color: #f2c14e;
+}
+
+button:disabled {
+	border-color: #2c3036;
+	color: #5a606b;
+	cursor: default;
+}
+
+input,
+select {
+	padding: 8px;
+	background-color: #1a1d21;
+	color: #e8e6df;
+	border: 1px solid #5a606b;
+	font-family: Verdana, Geneva, sans-serif;
+	font-size: 15px;
+}
+
+label {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	color: #a9adb5;
+	font-size: 14px;
+}
+
+#startButton,
+#addButton,
+#againButton {
+	background-color: #f2c14e;
+	color: #101214;
+	border-color: #f2c14e;
+	font-weight: bold;
+}
+
+/*library elements*/
+#addForm {
+	display: grid;
+	grid-template-columns: 2fr 2fr 1fr;
+	gap: 12px;
+	align-items: end;
+}
+
+#addButton {
+	grid-column: 1 / 4;
+}
+
+#songCountDisplay {
+	margin: 32px 0 0 0;
+	padding-bottom: 8px;
+	border-bottom: 1px solid #2c3036;
+	color: #a9adb5;
+}
+
+#songList {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.songRow {
+	padding: 12px 0;
+	border-bottom: 1px solid #2c3036;
+	display: flex;
+	gap: 12px;
+	align-items: center;
+}
+
+.songName {
+	flex-grow: 1;
+}
+
+.songNote {
+	color: #e0705a;
+	font-size: 14px;
+}
+
+.broken .songName {
+	color: #5a606b;
+}
+
+/*setup elements*/
+#setupForm {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 16px;
+}
+
+.tickRow {
+	grid-column: 1 / 3;
+	flex-direction: row;
+	align-items: center;
+	gap: 8px;
+	color: #e8e6df;
+	font-size: 16px;
+}
+
+#startButton {
+	grid-column: 1 / 3;
+	padding: 14px;
+	font-size: 18px;
+}
+
+/*quiz elements*/
+#progressDisplay {
+	margin: 24px 0 12px 0;
+	color: #a9adb5;
+}
+
+#playerBox {
+	position: relative;
+	width: 100%;
+	height: 428px;
+	background-color: #000000;
+}
+
+#player {
+	width: 100%;
+	height: 100%;
+}
+
+#cover {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 100%;
+	height: 100%;
+	background-color: #1a1d21;
+	border: 1px solid #2c3036;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+}
+
+#statusDisplay {
+	margin: 0;
+	font-size: 28px;
+	letter-spacing: 2px;
+}
+
+#countDisplay {
+	margin: 0;
+	min-height: 150px;
+	color: #f2c14e;
+	font-size: 120px;
+	font-weight: bold;
+	line-height: 150px;
+}
+
+#answerDisplay {
+	margin: 16px 0 0 0;
+	min-height: 54px;
+	color: #f2c14e;
+	font-size: 36px;
+	font-weight: bold;
+}
+
+#answerNoteDisplay {
+	margin: 0;
+	min-height: 24px;
+	color: #a9adb5;
+}
+
+#quizButtons {
+	margin-top: 16px;
+	padding-top: 16px;
+	border-top: 1px solid #2c3036;
+	display: flex;
+	gap: 12px;
+}
+
+#quitButton {
+	margin-left: auto;
+}
+
+/*over elements*/
+#recapList {
+	margin: 0 0 16px 0;
+	padding-left: 32px;
+}
+
+#recapList li {
+	padding: 8px 0;
+	border-bottom: 1px solid #2c3036;
+}
+
+#skippedDisplay {
+	color: #e0705a;
+}
+
+/*small screens*/
+@media (max-width: 600px) {
+	#addForm,
+	#setupForm {
+		grid-template-columns: 1fr;
+	}
+
+	#addButton,
+	.tickRow,
+	#startButton {
+		grid-column: 1 / 2;
+	}
+
+	#playerBox {
+		height: 220px;
+	}
+
+	.songRow,
+	#quizButtons {
+		flex-wrap: wrap;
+	}
+}

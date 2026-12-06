@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>Music Quiz</title>
+	<link rel="stylesheet" href="style.css">
+</head>
+<body>
+	<header id="topBar">
+		<h1>Music Quiz</h1>
+		<nav>
+			<button id="libraryButton">Library</button>
+			<button id="setupButton">Quiz</button>
+		</nav>
+	</header>
+
+	<p id="msgDisplay"></p>
+
+	<!-- library screen -->
+	<section id="library">
+		<h2>Library</h2>
+		<div id="addForm">
+			<label>YouTube link
+				<input id="linkInput" type="text">
+			</label>
+			<label>Name
+				<input id="nameInput" type="text">
+			</label>
+			<label>Difficulty
+				<select id="difficultyInput"></select>
+			</label>
+			<button id="addButton">Add song</button>
+		</div>
+		<p id="songCountDisplay"></p>
+		<ul id="songList"></ul>
+	</section>
+
+	<!-- setup screen -->
+	<section id="setup">
+		<h2>New quiz</h2>
+		<div id="setupForm">
+			<label>Number of songs
+				<input id="countInput" type="number" min="1">
+			</label>
+			<label>Seconds of each song
+				<input id="clipInput" type="number" min="1">
+			</label>
+			<label>Seconds to guess
+				<input id="guessInput" type="number" min="0">
+			</label>
+			<label>Seconds the answer stays up
+				<input id="answerInput" type="number" min="1">
+			</label>
+			<label class="tickRow">
+				<input id="difficultyTick" type="checkbox">
+				Consider difficulty (easy first, working up)
+			</label>
+			<label class="tickRow">
+				<input id="handsFreeTick" type="checkbox">
+				Hands free (moves on by itself)
+			</label>
+			<label class="tickRow">
+				<input id="keepPlayingTick" type="checkbox">
+				Keep the song playing while the answer is up
+			</label>
+			<button id="startButton">Start quiz</button>
+		</div>
+	</section>
+
+	<!-- quiz screen -->
+	<section id="quiz">
+		<p id="progressDisplay"></p>
+		<div id="playerBox">
+			<div id="player"></div>
+			<div id="cover">
+				<p id="statusDisplay"></p>
+				<p id="countDisplay"></p>
+			</div>
+		</div>
+		<p id="answerDisplay"></p>
+		<p id="answerNoteDisplay"></p>
+		<div id="quizButtons">
+			<button id="pauseButton">Pause</button>
+			<button id="replayButton">Replay clip</button>
+			<button id="nextButton">Next</button>
+			<button id="quitButton">Quit</button>
+		</div>
+	</section>
+
+	<!-- over screen -->
+	<section id="over">
+		<h2 id="overDisplay"></h2>
+		<ol id="recapList"></ol>
+		<p id="skippedDisplay"></p>
+		<button id="againButton">Play again</button>
+	</section>
+
+	<script src="script.js"></script>
+	<script src="https://www.youtube.com/iframe_api"></script>
+</body>
+</html>
