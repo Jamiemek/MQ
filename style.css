@@ -96,13 +96,13 @@ label {
 /*library elements*/
 #addForm {
 	display: grid;
-	grid-template-columns: 2fr 2fr 1fr;
+	grid-template-columns: 1fr 1fr;
 	gap: 12px;
 	align-items: end;
 }
 
 #addButton {
-	grid-column: 1 / 4;
+	grid-column: 1 / 3;
 }
 
 #importForm {
@@ -142,6 +142,11 @@ label {
 
 .songName {
 	flex-grow: 1;
+}
+
+.songGame {
+	color: #a9adb5;
+	font-size: 14px;
 }
 
 /*setup elements*/
@@ -226,6 +231,12 @@ label {
 	font-weight: bold;
 }
 
+#gameDisplay {
+	margin: 0;
+	min-height: 30px;
+	font-size: 20px;
+}
+
 #answerNoteDisplay {
 	margin: 0;
 	min-height: 24px;
@@ -240,7 +251,8 @@ label {
 	gap: 12px;
 }
 
-#quitButton {
+#quitButton,
+#clearButton {
 	margin-left: auto;
 }
 
@@ -257,6 +269,7 @@ label {
 
 #skippedDisplay,
 #brokenDisplay,
+#shortDisplay,
 #removedDisplay {
 	color: #e0705a;
 }

@@ -3,7 +3,7 @@ const saveKey = "musicQuizSongs";
 const idLength = 11; // every YouTube video id is 11 characters
 const linkMarkers = ["v=","youtu.be/","/shorts/","/embed/","/live/"]; // the id sits straight after one of these
 const noDifficulty = "none";
-const lineSplitter = "|"; // sits between the link, the name and the difficulty on an import line
+const lineSplitter = "|"; // sits between the link, the name, the game and the difficulty on an import line
 const exportName = "music-quiz-songs.txt";
 const difficulties = [
 	{name:"easy",share:30},
@@ -26,6 +26,8 @@ const settings = {};
 const cooldownSeconds = 3;
 const loadMaxSeconds = 15; // a song that is still not ready this long after it began loading is given up on
 const poolSize = 4; // how many YouTube players there are: one for the song that is on, the rest loading the songs coming up
+const minSongSeconds = 20; // anything shorter is a jingle, not a song, and is taken out of the library
+const confirmSeconds = 5; // how long the second press of Remove all songs counts for
 const seekRetrySeconds = 2; // ask for the jump to the random spot again if it has not happened by then
 const frontLayer = 2;
 const backLayer = 1;
@@ -39,6 +41,7 @@ const slots = []; // one per YouTube player, each holding the song it is loading
 let queue = [];
 let skippedSongs = []; // took too long to load
 let brokenSongs = []; // YouTube would not play them
+let shortSongs = []; // turned out to be shorter than minSongSeconds
 let removedSongs = []; // taken out with the Remove button
 let page = "library";
 let phase = "cooldown"; // cooldown, loading, clip, guess, answer
@@ -52,14 +55,17 @@ let isApiReady = false;
 let hasSlots = false;
 let isRunning = false;
 let isPaused = false;
+let clearAskedAt = 0; // when Remove all songs was last pressed
 let msgContent = ``;
 
 //elements
 const msgDisplay = document.querySelector("#msgDisplay");
 const linkInput = document.querySelector("#linkInput");
 const nameInput = document.querySelector("#nameInput");
+const gameInput = document.querySelector("#gameInput");
 const difficultyInput = document.querySelector("#difficultyInput");
 const importInput = document.querySelector("#importInput");
+const fileInput = document.querySelector("#fileInput");
 const songCountDisplay = document.querySelector("#songCountDisplay");
 const songList = document.querySelector("#songList");
 const countInput = document.querySelector("#countInput");
@@ -75,11 +81,13 @@ const cover = document.querySelector("#cover");
 const statusDisplay = document.querySelector("#statusDisplay");
 const countDisplay = document.querySelector("#countDisplay");
 const answerDisplay = document.querySelector("#answerDisplay");
+const gameDisplay = document.querySelector("#gameDisplay");
 const answerNoteDisplay = document.querySelector("#answerNoteDisplay");
 const overDisplay = document.querySelector("#overDisplay");
 const recapList = document.querySelector("#recapList");
 const skippedDisplay = document.querySelector("#skippedDisplay");
 const brokenDisplay = document.querySelector("#brokenDisplay");
+const shortDisplay = document.querySelector("#shortDisplay");
 const removedDisplay = document.querySelector("#removedDisplay");
 for(const screen of screens){
 	boxes.push(document.querySelector(`#${screen}`));
@@ -95,6 +103,7 @@ const buttons = [
 	{tag:"addButton",func:addSong},
 	{tag:"importButton",func:importSongs},
 	{tag:"exportButton",func:exportSongs},
+	{tag:"clearButton",func:clearSongs},
 	{tag:"startButton",func:startQuiz},
 	{tag:"pauseButton",func:pauseQuiz},
 	{tag:"replayButton",func:replayClip},
@@ -134,6 +143,11 @@ function showSongs(){
 		nameText.className = "songName";
 		nameText.textContent = song.name;
 		row.appendChild(nameText);
+
+		const gameText = document.createElement("span");
+		gameText.className = "songGame";
+		gameText.textContent = song.game;
+		row.appendChild(gameText);
 
 		const picker = document.createElement("select");
 		fillPicker(picker);
@@ -189,6 +203,7 @@ function showQuiz(){
 	statusDisplay.textContent = statusContent;
 	countDisplay.textContent = countContent;
 	answerDisplay.textContent = phase==="answer"?song.name:``;
+	gameDisplay.textContent = phase==="answer"?song.game:``;
 	answerNoteDisplay.textContent = noteContent;
 	pauseButton.textContent = isPaused?`Resume`:`Pause`;
 	replayButton.disabled = phase!=="guess";
@@ -197,7 +212,7 @@ function showQuiz(){
 
 //show recap function, lists every answer once the quiz is over
 function showRecap(){
-	const leftOut = skippedSongs.concat(brokenSongs,removedSongs);
+	const leftOut = skippedSongs.concat(brokenSongs,shortSongs,removedSongs);
 	const playedCount = queue.length-leftOut.length;
 	overDisplay.textContent = `That was all ${playedCount} songs`;
 	recapList.innerHTML = ``;
@@ -206,11 +221,12 @@ function showRecap(){
 			continue;
 		}
 		const row = document.createElement("li");
-		row.textContent = song.name;
+		row.textContent = `${song.name} (${song.game})`;
 		recapList.appendChild(row);
 	}
 	skippedDisplay.textContent = getNote(`Skipped because they took too long to load`,skippedSongs);
 	brokenDisplay.textContent = getNote(`Removed from the library because YouTube would not play them`,brokenSongs);
+	shortDisplay.textContent = getNote(`Removed from the library because they are under ${minSongSeconds} seconds long`,shortSongs);
 	removedDisplay.textContent = getNote(`Removed from the library by you`,removedSongs);
 }
 
@@ -309,43 +325,57 @@ function loadSongs(){
 }
 
 //get add problem function, returns why a song cannot go in the library, or empty text if it can
-function getAddProblem(videoId,name){
+function getAddProblem(videoId,name,game){
 	if(videoId.length!==idLength){
 		return `That does not look like a YouTube video link`;
 	}
 	if(name===``){
 		return `Give the song a name, it is the answer shown in the quiz`;
 	}
-	for(const song of songs){
-		if(song.videoId===videoId){
-			return `That video is already in the library as ${song.name}`;
-		}
+	if(game===``){
+		return `Say which game or artist the song is from, the quiz uses it to share the songs out evenly`;
 	}
 	return ``;
+}
+
+//get song function, returns the song in the library with a video id, or null if it is not there
+function getSong(videoId){
+	for(const song of songs){
+		if(song.videoId===videoId){
+			return song;
+		}
+	}
+	return null;
 }
 
 //add song function
 function addSong(){
 	const link = linkInput.value.trim();
 	const name = nameInput.value.trim();
+	const game = gameInput.value.trim();
 	const videoId = getVideoId(link);
-	msgContent = getAddProblem(videoId,name);
+	msgContent = getAddProblem(videoId,name,game);
+	if(msgContent===``&&getSong(videoId)!==null){
+		msgContent = `That video is already in the library as ${getSong(videoId).name}`;
+	}
 	if(msgContent!==``){
 		show();
 		return;
 	}
-	songs.push({link:link,videoId:videoId,name:name,difficulty:difficultyInput.value});
+	songs.push({link:link,videoId:videoId,name:name,game:game,difficulty:difficultyInput.value});
 	saveSongs();
 	linkInput.value = ``;
 	nameInput.value = ``;
 	show();
 }
 
-//import songs function, adds every line of the import box that is written as link | name, or link | name | difficulty
+//import songs function, adds every line of the import box that is written as link | name | game | difficulty
 function importSongs(){
 	const lines = importInput.value.split("\n");
 	const difficultyNames = getDifficultyNames();
+	const minParts = 3; // link, name and game
 	let addedCount = 0;
+	let updatedCount = 0;
 	let skippedCount = 0;
 	for(const line of lines){
 		if(line.trim()===``){
@@ -353,26 +383,55 @@ function importSongs(){
 		}
 		const parts = line.split(lineSplitter);
 		const link = parts[0].trim();
-		//a difficulty on the end is taken off first, so it does not end up in the name
+		//a difficulty on the end is optional, and is taken off first
 		let difficulty = noDifficulty;
 		const lastPart = parts[parts.length-1].trim();
-		if(parts.length>2&&difficultyNames.includes(lastPart)){
+		if(parts.length>minParts-1&&difficultyNames.includes(lastPart)){
 			difficulty = lastPart;
 			parts.pop();
 		}
-		const name = parts.slice(1).join(lineSplitter).trim(); // everything after the link, in case the name has a splitter in it
+		//the game is the last part that is left, and the name is everything between it and the link
+		let game = ``;
+		if(parts.length>=minParts){
+			game = parts.pop().trim();
+		}
+		const name = parts.slice(1).join(lineSplitter).trim();
 		const videoId = getVideoId(link);
-		if(getAddProblem(videoId,name)!==``){
+		if(getAddProblem(videoId,name,game)!==``){
 			skippedCount++;
 			continue;
 		}
-		songs.push({link:link,videoId:videoId,name:name,difficulty:difficulty});
+		//a song that is already in the library is brought up to date instead of being added twice
+		const song = getSong(videoId);
+		if(song!==null){
+			song.name = name;
+			song.game = game;
+			song.difficulty = difficulty;
+			updatedCount++;
+			continue;
+		}
+		songs.push({link:link,videoId:videoId,name:name,game:game,difficulty:difficulty});
 		addedCount++;
 	}
 	saveSongs();
 	importInput.value = ``;
-	msgContent = `Added ${addedCount} songs, skipped ${skippedCount} that were already in or not written as link | name`;
+	msgContent = `Added ${addedCount} songs, updated ${updatedCount}, skipped ${skippedCount} that were not written as link | name | game`;
 	show();
+}
+
+//read file function, puts a chosen text file into the import box and imports it
+function readFile(){
+	if(fileInput.files.length===0){
+		return;
+	}
+	const reader = new FileReader();
+	//reading takes a moment, so the import runs once the reader says it has loaded
+	reader.addEventListener("load",function(){
+		importInput.value = reader.result;
+		fileInput.value = ``;
+		importSongs();
+	});
+	reader.readAsText(fileInput.files[0]);
 }
 
 //export songs function, saves the whole library as a text file that the import box can read back
@@ -384,7 +443,7 @@ function exportSongs(){
 	}
 	const lines = [];
 	for(const song of songs){
-		lines.push(`${song.link} ${lineSplitter} ${song.name} ${lineSplitter} ${song.difficulty}`);
+		lines.push(`${song.link} ${lineSplitter} ${song.name} ${lineSplitter} ${song.game} ${lineSplitter} ${song.difficulty}`);
 	}
 	//the browser saves a file when a link to it with a download name is clicked, so one is made and clicked here
 	const file = new Blob([lines.join("\n")],{type:"text/plain"});
@@ -394,6 +453,21 @@ function exportSongs(){
 	fileLink.click();
 	URL.revokeObjectURL(fileLink.href);
 	msgContent = `Exported ${songs.length} songs to ${exportName}`;
+	show();
+}
+
+//clear songs function, the Remove all songs button, which has to be pressed twice so it cannot happen by accident
+function clearSongs(){
+	if(Date.now()-clearAskedAt>confirmSeconds*second){
+		clearAskedAt = Date.now();
+		msgContent = `Press Remove all songs again within ${confirmSeconds} seconds to remove all ${songs.length} songs`;
+		show();
+		return;
+	}
+	songs.length = 0; // empties the list
+	saveSongs();
+	clearAskedAt = 0;
+	msgContent = `The library is empty`;
 	show();
 }
 
@@ -468,11 +542,51 @@ function getShares(count){
 	return shares;
 }
 
+//get pile function, returns the pile of songs for a game, or null if there is not one yet
+function getPile(piles,game){
+	for(const pile of piles){
+		if(pile.game===game){
+			return pile;
+		}
+	}
+	return null;
+}
+
+//pick evenly function, returns count songs from a list, taking turns between the games so each gets as equal a share as it can
+function pickEvenly(list,count){
+	//one shuffled pile of songs per game
+	const piles = [];
+	for(const song of shuffle(list)){
+		let pile = getPile(piles,song.game);
+		if(pile===null){
+			pile = {game:song.game,songs:[]};
+			piles.push(pile);
+		}
+		pile.songs.push(song);
+	}
+	//go round the games in a random order taking one song from each, until there are enough or none are left
+	const picked = [];
+	let round = shuffle(piles);
+	while(picked.length<count&&round.length>0){
+		const stillFull = [];
+		for(const pile of round){
+			if(picked.length<count){
+				picked.push(pile.songs.pop());
+			}
+			if(pile.songs.length>0){
+				stillFull.push(pile);
+			}
+		}
+		round = shuffle(stillFull);
+	}
+	return shuffle(picked);
+}
+
 //build queue function, returns the songs for one quiz in the order they will play
 function buildQueue(count){
-	const available = shuffle(getAvailableSongs());
+	const available = getAvailableSongs();
 	if(!settings.considersDifficulty){
-		return available.slice(0,count);
+		return pickEvenly(available,count);
 	}
 
 	//one list of songs per difficulty, in the same order as difficulties
@@ -507,9 +621,10 @@ function buildQueue(count){
 		}
 	}
 
+	//each difficulty's share is picked evenly across the games
 	const picked = [];
 	for(let i=0;i<tiers.length;i++){
-		for(const song of tiers[i].slice(0,shares[i])){
+		for(const song of pickEvenly(tiers[i],shares[i])){
 			picked.push(song);
 		}
 	}
@@ -538,6 +653,7 @@ function startQuiz(){
 	queue = buildQueue(settings.songCount);
 	skippedSongs = [];
 	brokenSongs = [];
+	shortSongs = [];
 	removedSongs = [];
 	songIndex = 0;
 	loadIndex = 0;
@@ -646,7 +762,12 @@ function tickSlots(){
 		//first time it is playing: the length is known now, so pick the spot and jump there
 		if(slot.clipStart===noStart){
 			const duration = slot.player.getDuration();
-			if(duration>0){
+			if(duration>0&&duration<minSongSeconds){
+				shortSongs.push(slot.song);
+				removeFromLibrary(slot.song);
+				emptySlot(slot);
+			}
+			else if(duration>0){
 				slot.clipStart = getClipStart(duration);
 				slot.player.seekTo(slot.clipStart,true);
 			}
@@ -727,8 +848,8 @@ function nextSong(){
 		emptySlot(slot);
 	}
 	songIndex++;
-	//songs YouTube has already refused while loading are passed over without a countdown
-	while(songIndex<queue.length&&brokenSongs.includes(queue[songIndex])){
+	//songs that were taken out while loading are passed over without a countdown
+	while(songIndex<queue.length&&isGone(queue[songIndex])){
 		songIndex++;
 	}
 	if(songIndex>=queue.length){
@@ -740,6 +861,11 @@ function nextSong(){
 		startCooldown();
 	}
 	show();
+}
+
+//is gone function, returns true if a song was taken out of the library while it was loading
+function isGone(song){
+	return brokenSongs.includes(song)||shortSongs.includes(song);
 }
 
 //swap in ready song function, moves a later song that is ready into this turn, returns true if it found one
@@ -862,7 +988,7 @@ function tickCooldown(){
 //tick loading function, plays the song whose turn it is if it is ready, and decides what to do if it is not
 function tickLoading(){
 	const song = queue[songIndex];
-	if(brokenSongs.includes(song)){
+	if(isGone(song)){
 		nextSong();
 		return;
 	}
@@ -924,6 +1050,7 @@ function onYouTubeIframeAPIReady(){
 for(const button of buttons){
 	document.querySelector(`#${button.tag}`).addEventListener("click",button.func);
 }
+fileInput.addEventListener("change",readFile);
 
 fillPicker(difficultyInput);
 fillSettings();

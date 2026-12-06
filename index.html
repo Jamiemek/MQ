@@ -27,18 +27,25 @@
 			<label>Name
 				<input id="nameInput" type="text">
 			</label>
+			<label>Game or artist
+				<input id="gameInput" type="text">
+			</label>
 			<label>Difficulty
 				<select id="difficultyInput"></select>
 			</label>
 			<button id="addButton">Add song</button>
 		</div>
 		<div id="importForm">
-			<label>Import a list, one song per line, written as link | name (a difficulty can follow after another |)
+			<label>Import a list, one song per line, written as link | name | game (a difficulty can follow after another |)
 				<textarea id="importInput" rows="4"></textarea>
+			</label>
+			<label>Or choose an exported file
+				<input id="fileInput" type="file" accept=".txt">
 			</label>
 			<div id="importButtons">
 				<button id="importButton">Import list</button>
 				<button id="exportButton">Export all songs</button>
+				<button id="clearButton">Remove all songs</button>
 			</div>
 		</div>
 		<p id="songCountDisplay"></p>
@@ -88,6 +95,7 @@
 			</div>
 		</div>
 		<p id="answerDisplay"></p>
+		<p id="gameDisplay"></p>
 		<p id="answerNoteDisplay"></p>
 		<div id="quizButtons">
 			<button id="pauseButton">Pause</button>
@@ -104,6 +112,7 @@
 		<ol id="recapList"></ol>
 		<p id="skippedDisplay"></p>
 		<p id="brokenDisplay"></p>
+		<p id="shortDisplay"></p>
 		<p id="removedDisplay"></p>
 		<button id="againButton">Play again</button>
 	</section>
