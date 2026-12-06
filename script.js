@@ -3,6 +3,7 @@ const saveKey = "musicQuizSongs";
 const idLength = 11; // every YouTube video id is 11 characters
 const linkMarkers = ["v=","youtu.be/","/shorts/","/embed/","/live/"]; // the id sits straight after one of these
 const noDifficulty = "none";
+const lineSplitter = "|"; // sits between the link and the name on an import line
 const difficulties = [
 	{name:"easy",share:30},
 	{name:"medium",share:25},
@@ -51,6 +52,7 @@ const msgDisplay = document.querySelector("#msgDisplay");
 const linkInput = document.querySelector("#linkInput");
 const nameInput = document.querySelector("#nameInput");
 const difficultyInput = document.querySelector("#difficultyInput");
+const importInput = document.querySelector("#importInput");
 const songCountDisplay = document.querySelector("#songCountDisplay");
 const songList = document.querySelector("#songList");
 const countInput = document.querySelector("#countInput");
@@ -80,6 +82,7 @@ const buttons = [
 	{tag:"libraryButton",func:openLibrary},
 	{tag:"setupButton",func:openSetup},
 	{tag:"addButton",func:addSong},
+	{tag:"importButton",func:importSongs},
 	{tag:"startButton",func:startQuiz},
 	{tag:"pauseButton",func:pauseQuiz},
 	{tag:"replayButton",func:replayClip},
@@ -286,33 +289,62 @@ function loadSongs(){
 	}
 }
 
+//get add problem function, returns why a song cannot go in the library, or empty text if it can
+function getAddProblem(videoId,name){
+	if(videoId.length!==idLength){
+		return `That does not look like a YouTube video link`;
+	}
+	if(name===``){
+		return `Give the song a name, it is the answer shown in the quiz`;
+	}
+	for(const song of songs){
+		if(song.videoId===videoId){
+			return `That video is already in the library as ${song.name}`;
+		}
+	}
+	return ``;
+}
+
 //add song function
 function addSong(){
 	const link = linkInput.value.trim();
 	const name = nameInput.value.trim();
 	const videoId = getVideoId(link);
-	msgContent = ``;
-	if(videoId.length!==idLength){
-		msgContent = `That does not look like a YouTube video link`;
+	msgContent = getAddProblem(videoId,name);
+	if(msgContent!==``){
 		show();
 		return;
-	}
-	if(name===``){
-		msgContent = `Give the song a name, it is the answer shown in the quiz`;
-		show();
-		return;
-	}
-	for(const song of songs){
-		if(song.videoId===videoId){
-			msgContent = `That video is already in the library as ${song.name}`;
-			show();
-			return;
-		}
 	}
 	songs.push({link:link,videoId:videoId,name:name,difficulty:difficultyInput.value,isBroken:false});
 	saveSongs();
 	linkInput.value = ``;
 	nameInput.value = ``;
+	show();
+}
+
+//import songs function, adds every line of the import box that is written as link | name
+function importSongs(){
+	const lines = importInput.value.split("\n");
+	let addedCount = 0;
+	let skippedCount = 0;
+	for(const line of lines){
+		if(line.trim()===``){
+			continue;
+		}
+		const parts = line.split(lineSplitter);
+		const link = parts[0].trim();
+		const name = parts.slice(1).join(lineSplitter).trim(); // everything after the first splitter, in case the name has one in it
+		const videoId = getVideoId(link);
+		if(getAddProblem(videoId,name)!==``){
+			skippedCount++;
+			continue;
+		}
+		songs.push({link:link,videoId:videoId,name:name,difficulty:noDifficulty,isBroken:false});
+		addedCount++;
+	}
+	saveSongs();
+	importInput.value = ``;
+	msgContent = `Added ${addedCount} songs, skipped ${skippedCount} that were already in or not written as link | name`;
 	show();
 }
 
