@@ -114,8 +114,9 @@ label {
 	gap: 12px;
 }
 
-#importButton {
-	align-self: flex-start;
+#importButtons {
+	display: flex;
+	gap: 12px;
 }
 
 #songCountDisplay {
@@ -141,15 +142,6 @@ label {
 
 .songName {
 	flex-grow: 1;
-}
-
-.songNote {
-	color: #e0705a;
-	font-size: 14px;
-}
-
-.broken .songName {
-	color: #5a606b;
 }
 
 /*setup elements*/
@@ -259,7 +251,9 @@ label {
 	border-bottom: 1px solid #2c3036;
 }
 
-#skippedDisplay {
+#skippedDisplay,
+#brokenDisplay,
+#removedDisplay {
 	color: #e0705a;
 }
 
@@ -281,6 +275,7 @@ label {
 	}
 
 	.songRow,
+	#importButtons,
 	#quizButtons {
 		flex-wrap: wrap;
 	}

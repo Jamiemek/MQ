@@ -3,7 +3,8 @@ const saveKey = "musicQuizSongs";
 const idLength = 11; // every YouTube video id is 11 characters
 const linkMarkers = ["v=","youtu.be/","/shorts/","/embed/","/live/"]; // the id sits straight after one of these
 const noDifficulty = "none";
-const lineSplitter = "|"; // sits between the link and the name on an import line
+const lineSplitter = "|"; // sits between the link, the name and the difficulty on an import line
+const exportName = "music-quiz-songs.txt";
 const difficulties = [
 	{name:"easy",share:30},
 	{name:"medium",share:25},
@@ -31,7 +32,9 @@ const screens = ["library","setup","quiz","over"];
 const boxes = [];
 const songs = [];
 let queue = [];
-let skippedSongs = [];
+let skippedSongs = []; // took too long to load
+let brokenSongs = []; // YouTube would not play them
+let removedSongs = []; // taken out with the Remove button
 let page = "library";
 let phase = "cooldown"; // cooldown, loading, clip, guess, answer
 let songIndex = 0;
@@ -71,6 +74,8 @@ const answerNoteDisplay = document.querySelector("#answerNoteDisplay");
 const overDisplay = document.querySelector("#overDisplay");
 const recapList = document.querySelector("#recapList");
 const skippedDisplay = document.querySelector("#skippedDisplay");
+const brokenDisplay = document.querySelector("#brokenDisplay");
+const removedDisplay = document.querySelector("#removedDisplay");
 for(const screen of screens){
 	boxes.push(document.querySelector(`#${screen}`));
 }
@@ -78,15 +83,18 @@ for(const screen of screens){
 //buttons
 const pauseButton = document.querySelector("#pauseButton");
 const replayButton = document.querySelector("#replayButton");
+const removeButton = document.querySelector("#removeButton");
 const buttons = [
 	{tag:"libraryButton",func:openLibrary},
 	{tag:"setupButton",func:openSetup},
 	{tag:"addButton",func:addSong},
 	{tag:"importButton",func:importSongs},
+	{tag:"exportButton",func:exportSongs},
 	{tag:"startButton",func:startQuiz},
 	{tag:"pauseButton",func:pauseQuiz},
 	{tag:"replayButton",func:replayClip},
 	{tag:"nextButton",func:nextStep},
+	{tag:"removeButton",func:removeChosen},
 	{tag:"quitButton",func:openSetup},
 	{tag:"againButton",func:openSetup}
 ];
@@ -115,24 +123,12 @@ function showSongs(){
 	for(let i=0;i<songs.length;i++){
 		const song = songs[i];
 		const row = document.createElement("li");
-		row.className = song.isBroken?"songRow broken":"songRow";
+		row.className = "songRow";
 
 		const nameText = document.createElement("span");
 		nameText.className = "songName";
 		nameText.textContent = song.name;
 		row.appendChild(nameText);
-
-		if(song.isBroken){
-			const note = document.createElement("span");
-			note.className = "songNote";
-			note.textContent = `YouTube would not play this one`;
-			row.appendChild(note);
-
-			const retryButton = document.createElement("button");
-			retryButton.textContent = `Try again`;
-			retryButton.addEventListener("click",function(){retrySong(i)});
-			row.appendChild(retryButton);
-		}
 
 		const picker = document.createElement("select");
 		fillPicker(picker);
@@ -187,40 +183,54 @@ function showQuiz(){
 	answerNoteDisplay.textContent = noteContent;
 	pauseButton.textContent = isPaused?`Resume`:`Pause`;
 	replayButton.disabled = phase!=="guess";
+	removeButton.disabled = phase==="cooldown"||phase==="loading";
 }
 
 //show recap function, lists every answer once the quiz is over
 function showRecap(){
-	const playedCount = queue.length-skippedSongs.length;
+	const leftOut = skippedSongs.concat(brokenSongs,removedSongs);
+	const playedCount = queue.length-leftOut.length;
 	overDisplay.textContent = `That was all ${playedCount} songs`;
 	recapList.innerHTML = ``;
 	for(const song of queue){
-		if(skippedSongs.includes(song)){
+		if(leftOut.includes(song)){
 			continue;
 		}
 		const row = document.createElement("li");
 		row.textContent = song.name;
 		recapList.appendChild(row);
 	}
-	skippedDisplay.textContent = ``;
-	if(skippedSongs.length>0){
-		const names = [];
-		for(const song of skippedSongs){
-			names.push(song.name);
-		}
-		skippedDisplay.textContent = `Skipped because they would not play: ${names.join(", ")}`;
+	skippedDisplay.textContent = getNote(`Skipped because they took too long to load`,skippedSongs);
+	brokenDisplay.textContent = getNote(`Removed from the library because YouTube would not play them`,brokenSongs);
+	removedDisplay.textContent = getNote(`Removed from the library by you`,removedSongs);
+}
+
+//get note function, returns a label followed by the names of the songs in a list, or empty text if the list is empty
+function getNote(label,list){
+	if(list.length===0){
+		return ``;
 	}
+	const names = [];
+	for(const song of list){
+		names.push(song.name);
+	}
+	return `${label}: ${names.join(", ")}`;
 }
 
 //functions
 
-//fill picker function, puts the difficulty options into a select
-function fillPicker(picker){
+//get difficulty names function, returns every choice a song's difficulty can be
+function getDifficultyNames(){
 	const names = [noDifficulty];
 	for(const difficulty of difficulties){
 		names.push(difficulty.name);
 	}
-	for(const name of names){
+	return names;
+}
+
+//fill picker function, puts the difficulty options into a select
+function fillPicker(picker){
+	for(const name of getDifficultyNames()){
 		const option = document.createElement("option");
 		option.value = name;
 		option.textContent = name;
@@ -315,16 +325,17 @@ function addSong(){
 		show();
 		return;
 	}
-	songs.push({link:link,videoId:videoId,name:name,difficulty:difficultyInput.value,isBroken:false});
+	songs.push({link:link,videoId:videoId,name:name,difficulty:difficultyInput.value});
 	saveSongs();
 	linkInput.value = ``;
 	nameInput.value = ``;
 	show();
 }
 
-//import songs function, adds every line of the import box that is written as link | name
+//import songs function, adds every line of the import box that is written as link | name, or link | name | difficulty
 function importSongs(){
 	const lines = importInput.value.split("\n");
+	const difficultyNames = getDifficultyNames();
 	let addedCount = 0;
 	let skippedCount = 0;
 	for(const line of lines){
@@ -333,18 +344,47 @@ function importSongs(){
 		}
 		const parts = line.split(lineSplitter);
 		const link = parts[0].trim();
-		const name = parts.slice(1).join(lineSplitter).trim(); // everything after the first splitter, in case the name has one in it
+		//a difficulty on the end is taken off first, so it does not end up in the name
+		let difficulty = noDifficulty;
+		const lastPart = parts[parts.length-1].trim();
+		if(parts.length>2&&difficultyNames.includes(lastPart)){
+			difficulty = lastPart;
+			parts.pop();
+		}
+		const name = parts.slice(1).join(lineSplitter).trim(); // everything after the link, in case the name has a splitter in it
 		const videoId = getVideoId(link);
 		if(getAddProblem(videoId,name)!==``){
 			skippedCount++;
 			continue;
 		}
-		songs.push({link:link,videoId:videoId,name:name,difficulty:noDifficulty,isBroken:false});
+		songs.push({link:link,videoId:videoId,name:name,difficulty:difficulty});
 		addedCount++;
 	}
 	saveSongs();
 	importInput.value = ``;
 	msgContent = `Added ${addedCount} songs, skipped ${skippedCount} that were already in or not written as link | name`;
+	show();
+}
+
+//export songs function, saves the whole library as a text file that the import box can read back
+function exportSongs(){
+	if(songs.length===0){
+		msgContent = `There are no songs to export yet`;
+		show();
+		return;
+	}
+	const lines = [];
+	for(const song of songs){
+		lines.push(`${song.link} ${lineSplitter} ${song.name} ${lineSplitter} ${song.difficulty}`);
+	}
+	//the browser saves a file when a link to it with a download name is clicked, so one is made and clicked here
+	const file = new Blob([lines.join("\n")],{type:"text/plain"});
+	const fileLink = document.createElement("a");
+	fileLink.href = URL.createObjectURL(file);
+	fileLink.download = exportName;
+	fileLink.click();
+	URL.revokeObjectURL(fileLink.href);
+	msgContent = `Exported ${songs.length} songs to ${exportName}`;
 	show();
 }
 
@@ -358,13 +398,6 @@ function removeSong(index){
 //change difficulty function
 function changeDifficulty(index,difficulty){
 	songs[index].difficulty = difficulty;
-	saveSongs();
-	show();
-}
-
-//retry song function, lets a song YouTube refused back into quizzes
-function retrySong(index){
-	songs[index].isBroken = false;
 	saveSongs();
 	show();
 }
@@ -401,9 +434,6 @@ function shuffle(list){
 function getAvailableSongs(){
 	const available = [];
 	for(const song of songs){
-		if(song.isBroken){
-			continue;
-		}
 		if(settings.considersDifficulty&&song.difficulty===noDifficulty){
 			continue;
 		}
@@ -498,6 +528,8 @@ function startQuiz(){
 	}
 	queue = buildQueue(settings.songCount);
 	skippedSongs = [];
+	brokenSongs = [];
+	removedSongs = [];
 	songIndex = 0;
 	isPaused = false;
 	page = "quiz";
@@ -529,7 +561,7 @@ function createPlayer(){
 		width:"100%",
 		height:"100%",
 		playerVars:{controls:0,disablekb:1,playsinline:1,rel:0},
-		events:{onReady:readyPlayer,onError:markBroken}
+		events:{onReady:readyPlayer,onError:removeBroken}
 	});
 	hasPlayer = true;
 }
@@ -540,14 +572,35 @@ function readyPlayer(){
 	show();
 }
 
-//mark broken function, YouTube calls this when a video will not play (removed, private or embedding switched off)
-function markBroken(){
+//remove current function, takes the song that is on right now out of the library and moves on
+function removeCurrent(){
+	const index = songs.indexOf(queue[songIndex]);
+	if(index!==-1){
+		songs.splice(index,1);
+		saveSongs();
+	}
+	isPaused = false;
+	nextSong();
+	show();
+}
+
+//remove broken function, YouTube calls this when a video will not play (removed, private or embedding switched off)
+function removeBroken(){
 	if(page!=="quiz"||phase!=="loading"){
 		return;
 	}
-	queue[songIndex].isBroken = true;
-	saveSongs();
-	skipSong();
+	brokenSongs.push(queue[songIndex]);
+	removeCurrent();
+	show();
+}
+
+//remove chosen function, the Remove button, for a song that turns out not to suit the quiz
+function removeChosen(){
+	if(page!=="quiz"||phase==="cooldown"||phase==="loading"){
+		return;
+	}
+	removedSongs.push(queue[songIndex]);
+	removeCurrent();
 	show();
 }
 
