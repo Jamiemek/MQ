@@ -24,13 +24,18 @@ const defaults = {
 };
 const settings = {};
 const cooldownSeconds = 3;
-const loadMaxSeconds = 15; // give up on a song that has not started by then
+const loadMaxSeconds = 15; // a song that is still not ready this long after it began loading is given up on
+const poolSize = 4; // how many YouTube players there are: one for the song that is on, the rest loading the songs coming up
+const seekRetrySeconds = 2; // ask for the jump to the random spot again if it has not happened by then
+const frontLayer = 2;
+const backLayer = 1;
 const second = 1000;
 const tickLength = 100; // milliseconds between ticks
 const noStart = -1;
 const screens = ["library","setup","quiz","over"];
 const boxes = [];
 const songs = [];
+const slots = []; // one per YouTube player, each holding the song it is loading or playing
 let queue = [];
 let skippedSongs = []; // took too long to load
 let brokenSongs = []; // YouTube would not play them
@@ -39,13 +44,12 @@ let page = "library";
 let phase = "cooldown"; // cooldown, loading, clip, guess, answer
 let songIndex = 0;
 let timeLeft = 0;
-let loadTime = 0;
-let clipStart = noStart;
+let loadIndex = 0; // the next song in the queue that has not been given a player yet
 let timer;
-let player;
+let activeSlot; // the slot of the song that is on right now
+let player; // that slot's player
 let isApiReady = false;
-let hasPlayer = false;
-let isPlayerReady = false;
+let hasSlots = false;
 let isRunning = false;
 let isPaused = false;
 let msgContent = ``;
@@ -66,6 +70,7 @@ const difficultyTick = document.querySelector("#difficultyTick");
 const handsFreeTick = document.querySelector("#handsFreeTick");
 const keepPlayingTick = document.querySelector("#keepPlayingTick");
 const progressDisplay = document.querySelector("#progressDisplay");
+const players = document.querySelector("#players");
 const cover = document.querySelector("#cover");
 const statusDisplay = document.querySelector("#statusDisplay");
 const countDisplay = document.querySelector("#countDisplay");
@@ -177,6 +182,10 @@ function showQuiz(){
 	const difficultyNote = settings.considersDifficulty?`, ${song.difficulty}`:``;
 	progressDisplay.textContent = `Song ${songIndex+1} of ${queue.length}${difficultyNote}`;
 	cover.style.display = phase==="answer"?"none":"flex";
+	//the player of the song that is on sits in front of the others, so it is the one seen when the cover lifts
+	for(const slot of slots){
+		slot.box.style.zIndex = slot===activeSlot?frontLayer:backLayer;
+	}
 	statusDisplay.textContent = statusContent;
 	countDisplay.textContent = countContent;
 	answerDisplay.textContent = phase==="answer"?song.name:``;
@@ -531,10 +540,11 @@ function startQuiz(){
 	brokenSongs = [];
 	removedSongs = [];
 	songIndex = 0;
+	loadIndex = 0;
 	isPaused = false;
 	page = "quiz";
-	if(!hasPlayer){
-		createPlayer();
+	if(!hasSlots){
+		createSlots();
 	}
 	if(!isRunning){
 		timer = setInterval(tick,tickLength);
@@ -549,48 +559,138 @@ function stopQuiz(){
 	clearInterval(timer);
 	isRunning = false;
 	isPaused = false;
-	if(isPlayerReady){
-		player.stopVideo();
+	for(const slot of slots){
+		emptySlot(slot);
 	}
 	show();
 }
 
-//create player function, builds the YouTube player inside the #player element
-function createPlayer(){
-	player = new YT.Player("player",{
-		width:"100%",
-		height:"100%",
-		playerVars:{controls:0,disablekb:1,playsinline:1,rel:0},
-		events:{onReady:readyPlayer,onError:removeBroken}
-	});
-	hasPlayer = true;
+//create slots function, builds the YouTube players, each in its own box inside #players
+function createSlots(){
+	for(let i=0;i<poolSize;i++){
+		const box = document.createElement("div");
+		box.className = "playerSlot";
+		const target = document.createElement("div"); // YouTube swaps this for the player itself
+		target.id = `player${i}`;
+		box.appendChild(target);
+		players.appendChild(box);
+		const slot = {box:box,player:null,isReady:false,song:null,isLoaded:false,clipStart:noStart,loadTime:0,seekTime:0};
+		slot.player = new YT.Player(target.id,{
+			width:"100%",
+			height:"100%",
+			playerVars:{controls:0,disablekb:1,playsinline:1,rel:0},
+			events:{onReady:readySlot,onError:removeBroken}
+		});
+		slots.push(slot);
+	}
+	hasSlots = true;
 }
 
-//ready player function, YouTube calls this once the player can take orders
-function readyPlayer(){
-	isPlayerReady = true;
+//get slot function, returns the slot whose player or song matches, or null if none does
+function getSlot(key,value){
+	for(const slot of slots){
+		if(slot[key]===value){
+			return slot;
+		}
+	}
+	return null;
+}
+
+//ready slot function, YouTube calls this once a player can take orders
+function readySlot(event){
+	getSlot("player",event.target).isReady = true;
 	show();
 }
 
-//remove current function, takes the song that is on right now out of the library and moves on
-function removeCurrent(){
-	const index = songs.indexOf(queue[songIndex]);
+//empty slot function, stops a slot's player and frees it for another song
+function emptySlot(slot){
+	if(slot.isReady){
+		slot.player.stopVideo();
+	}
+	slot.song = null;
+	slot.isLoaded = false;
+	slot.clipStart = noStart;
+	slot.loadTime = 0;
+	slot.seekTime = 0;
+}
+
+//fill slots function, gives each free player the next song coming up, so it loads ahead of its turn
+function fillSlots(){
+	for(const slot of slots){
+		if(!slot.isReady||slot.song!==null||loadIndex>=queue.length){
+			continue;
+		}
+		slot.song = queue[loadIndex];
+		loadIndex++;
+		slot.player.mute();
+		slot.player.loadVideoById(slot.song.videoId);
+	}
+}
+
+//tick slots function, gets every loading song paused at its random spot, ready to play the moment its turn comes
+function tickSlots(){
+	fillSlots();
+	for(const slot of slots){
+		if(slot.song===null||slot.isLoaded){
+			continue;
+		}
+		slot.loadTime+=tickLength;
+		//an advert before the song shows up as not playing, so this also waits out adverts
+		if(slot.player.getPlayerState()!==YT.PlayerState.PLAYING){
+			continue;
+		}
+		//the player can still be reporting the song it held before
+		if(slot.player.getVideoData().video_id!==slot.song.videoId){
+			continue;
+		}
+		//first time it is playing: the length is known now, so pick the spot and jump there
+		if(slot.clipStart===noStart){
+			const duration = slot.player.getDuration();
+			if(duration>0){
+				slot.clipStart = getClipStart(duration);
+				slot.player.seekTo(slot.clipStart,true);
+			}
+			continue;
+		}
+		//playing again after the jump, so hold it there until its turn
+		if(slot.player.getCurrentTime()>=slot.clipStart){
+			slot.player.pauseVideo();
+			slot.isLoaded = true;
+			continue;
+		}
+		//the jump has not happened yet, so ask for it again every so often
+		slot.seekTime+=tickLength;
+		if(slot.seekTime>=seekRetrySeconds*second){
+			slot.player.seekTo(slot.clipStart,true);
+			slot.seekTime = 0;
+		}
+	}
+}
+
+//get clip start function, returns a random second the clip can start on and still fit
+function getClipStart(duration){
+	const latest = Math.max(0,duration-settings.clipSeconds);
+	return Math.floor(Math.random()*latest);
+}
+
+//remove from library function
+function removeFromLibrary(song){
+	const index = songs.indexOf(song);
 	if(index!==-1){
 		songs.splice(index,1);
 		saveSongs();
 	}
-	isPaused = false;
-	nextSong();
-	show();
 }
 
 //remove broken function, YouTube calls this when a video will not play (removed, private or embedding switched off)
-function removeBroken(){
-	if(page!=="quiz"||phase!=="loading"){
+function removeBroken(event){
+	const slot = getSlot("player",event.target);
+	if(slot===null||slot.song===null){
 		return;
 	}
-	brokenSongs.push(queue[songIndex]);
-	removeCurrent();
+	brokenSongs.push(slot.song);
+	removeFromLibrary(slot.song);
+	emptySlot(slot);
 	show();
 }
 
@@ -600,7 +700,9 @@ function removeChosen(){
 		return;
 	}
 	removedSongs.push(queue[songIndex]);
-	removeCurrent();
+	removeFromLibrary(queue[songIndex]);
+	isPaused = false;
+	nextSong();
 	show();
 }
 
@@ -613,9 +715,6 @@ function skipSong(){
 
 //start cooldown function, the quiet gap before each song
 function startCooldown(){
-	if(isPlayerReady){
-		player.pauseVideo();
-	}
 	phase = "cooldown";
 	timeLeft = cooldownSeconds*second;
 	show();
@@ -623,7 +722,15 @@ function startCooldown(){
 
 //next song function
 function nextSong(){
+	const slot = getSlot("song",queue[songIndex]);
+	if(slot!==null){
+		emptySlot(slot);
+	}
 	songIndex++;
+	//songs YouTube has already refused while loading are passed over without a countdown
+	while(songIndex<queue.length&&brokenSongs.includes(queue[songIndex])){
+		songIndex++;
+	}
 	if(songIndex>=queue.length){
 		songIndex = queue.length-1;
 		stopQuiz();
@@ -635,20 +742,35 @@ function nextSong(){
 	show();
 }
 
-//load clip function, starts the song silently so its length can be read
-function loadClip(){
-	clipStart = noStart;
-	loadTime = 0;
-	player.mute();
-	player.loadVideoById(queue[songIndex].videoId);
-	phase = "loading";
-	show();
+//swap in ready song function, moves a later song that is ready into this turn, returns true if it found one
+function swapInReadySong(){
+	const song = queue[songIndex];
+	for(let i=songIndex+1;i<queue.length;i++){
+		const slot = getSlot("song",queue[i]);
+		if(slot===null||!slot.isLoaded){
+			continue;
+		}
+		//with difficulty on, only a song of the same difficulty can take the turn, to keep easy first
+		if(settings.considersDifficulty&&queue[i].difficulty!==song.difficulty){
+			continue;
+		}
+		queue[songIndex] = queue[i];
+		queue[i] = song;
+		return true;
+	}
+	return false;
 }
 
-//get clip start function, returns a random second the clip can start on and still fit
-function getClipStart(duration){
-	const latest = Math.max(0,duration-settings.clipSeconds);
-	return Math.floor(Math.random()*latest);
+//play clip function, lets the sound through on a song that is ready
+function playClip(slot){
+	activeSlot = slot;
+	player = slot.player;
+	player.seekTo(slot.clipStart,true);
+	player.unMute();
+	player.playVideo();
+	phase = "clip";
+	timeLeft = settings.clipSeconds*second;
+	show();
 }
 
 //reveal answer function
@@ -682,7 +804,7 @@ function replayClip(){
 		return;
 	}
 	isPaused = false;
-	player.seekTo(clipStart,true);
+	player.seekTo(activeSlot.clipStart,true);
 	player.playVideo();
 	phase = "clip";
 	timeLeft = settings.clipSeconds*second;
@@ -691,14 +813,12 @@ function replayClip(){
 
 //pause quiz function, pauses and resumes
 function pauseQuiz(){
-	if(!isPlayerReady){
-		return;
-	}
 	isPaused = !isPaused;
-	if(isPaused){
+	const isSounding = phase==="clip"||(phase==="answer"&&settings.keepsPlaying);
+	if(isSounding&&isPaused){
 		player.pauseVideo();
 	}
-	else if(phase==="loading"||phase==="clip"||(phase==="answer"&&settings.keepsPlaying)){
+	if(isSounding&&!isPaused){
 		player.playVideo();
 	}
 	show();
@@ -706,6 +826,7 @@ function pauseQuiz(){
 
 //tick function, runs every tickLength and moves the quiz along
 function tick(){
+	tickSlots(); // songs keep loading even while the quiz is paused
 	if(isPaused){
 		return;
 	}
@@ -731,39 +852,37 @@ function tick(){
 
 //tick cooldown function
 function tickCooldown(){
-	if(timeLeft>0){
-		timeLeft-=tickLength;
-	}
-	//waits here if the player is still being built
-	if(timeLeft<=0&&isPlayerReady){
-		loadClip();
+	timeLeft-=tickLength;
+	if(timeLeft<=0){
+		phase = "loading";
+		tickLoading();
 	}
 }
 
-//tick loading function, waits for the song to start, jumps to a random spot, then lets the sound through
+//tick loading function, plays the song whose turn it is if it is ready, and decides what to do if it is not
 function tickLoading(){
-	loadTime+=tickLength;
-	if(loadTime>=loadMaxSeconds*second){
+	const song = queue[songIndex];
+	if(brokenSongs.includes(song)){
+		nextSong();
+		return;
+	}
+	const slot = getSlot("song",song);
+	//no slot yet means the players are still being built
+	if(slot===null){
+		return;
+	}
+	if(slot.isLoaded){
+		playClip(slot);
+		return;
+	}
+	//not ready: a later song that is ready takes this turn, and this one gets longer to load
+	if(swapInReadySong()){
+		playClip(getSlot("song",queue[songIndex]));
+		return;
+	}
+	//nothing else is ready either, so it is skipped once it has had its loading time
+	if(slot.loadTime>=loadMaxSeconds*second){
 		skipSong();
-		return;
-	}
-	if(player.getPlayerState()!==YT.PlayerState.PLAYING){
-		return;
-	}
-	//first time it is playing: the length is known now, so pick the spot and jump there
-	if(clipStart===noStart){
-		const duration = player.getDuration();
-		if(duration>0){
-			clipStart = getClipStart(duration);
-			player.seekTo(clipStart,true);
-		}
-		return;
-	}
-	//playing again after the jump
-	if(player.getCurrentTime()>=clipStart){
-		player.unMute();
-		phase = "clip";
-		timeLeft = settings.clipSeconds*second;
 	}
 }
 
